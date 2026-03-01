@@ -1,20 +1,15 @@
 from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required
-from django.db import transaction
 from .models import  Product, Purchase, Stock, Order, OrderItem, PurchaseItem
-from .forms import ProductForm, PurchaseForm
-from collections import defaultdict
-from django.contrib import messages
-from django.contrib.auth.models import User
-from django.http import JsonResponse
-import json
-from django.db.models.functions import TruncMonth
 from django.db.models.signals import post_save
-from django.dispatch import receiver
-from django.db.models import Sum, F
+from .forms import ProductForm, PurchaseForm
 from decimal import Decimal, ROUND_HALF_UP
-from django.utils import timezone
+from django.dispatch import receiver
+from django.http import JsonResponse
+from django.contrib import messages
+from django.db.models import Sum, F
+from django.db import transaction
 from datetime import date
+import json
 
 
 
@@ -23,7 +18,6 @@ from datetime import date
 # -------------------------------------------------     Product     ---------------------------------------------------------------
 # ---------------------------------------------------------------------------------------------------------------------------------
 
-# @login_required(login_url='/login/')
 def product_list(request):
     products = Product.objects.all().order_by('id')
     return render(request, 'product/product_list.html', {'products': products,})
@@ -51,8 +45,6 @@ def create_product(request):
 
 # ----------------------  Product Update   ------------------------------
 
-# @login_required(login_url='/login/')
-# @role_permission_required('product_update')
 def product_update(request, pk):
     products = get_object_or_404(Product, pk=pk)
     form = ProductForm(request.POST or None, instance=products)
@@ -64,8 +56,6 @@ def product_update(request, pk):
 
 # ---------------------- Product Delete  ------------------------------
 
-# @login_required(login_url='/login/')
-# @role_permission_required('product_delete')
 def product_delete(request, pk):
     prodcuts = get_object_or_404(Product, pk=pk)
     if request.method == 'POST':
@@ -74,20 +64,10 @@ def product_delete(request, pk):
     
     
 
-# ---------------------------------------------------------------------------------------------------------------------------------
-# -------------------------------------------------       ---------------------------------------------------------------
-# ---------------------------------------------------------------------------------------------------------------------------------
-
-# 
 
 # ---------------------------------------------------------------------------------------------------------------------------------
 # -------------------------------------------------     Purchase     ---------------------------------------------------------------
 # ---------------------------------------------------------------------------------------------------------------------------------
-
-
-
-
-# ----------------------------------------  Purchase  List  -------------------------------------------
 
 
 def purchase_list(request):
@@ -149,8 +129,8 @@ def create_purchase(request, pk=None):
                 product = get_object_or_404(Product, pk=int(prod_id))
                 
                  # Update product
-                product.purchase_price = price
-                product.save(update_fields=['purchase_price'])
+                # product.purchase_price = price
+                # product.save(update_fields=['purchase_price'])
 
                 # Save PurchaseItem
                 item = PurchaseItem.objects.create(
@@ -203,86 +183,15 @@ def create_purchase(request, pk=None):
     })
     
     
-# ----------------------------------------  Purchase Update  -------------------------------------------
-
-
-def purchase_update(request, pk):
-    purchase = get_object_or_404(Purchase, pk=pk)
-    old_status = purchase.status
-
-    products = Product.objects.all().order_by('id')
-    items = [
-        {
-            'product_id': item.product.id,
-            'quantity': item.quantity,
-            'purchase_price': item.purchase_price,
-        }
-        for item in purchase.items.all()
-    ]
-
-    if request.method == 'POST':
-        form = PurchaseForm(request.POST, instance=purchase)
-        if form.is_valid():
-            updated_purchase = form.save(commit=False)
-            updated_purchase.created_by = request.user
-            updated_purchase.save()
-
-            new_status = updated_purchase.status
-
-            if old_status == 'Received':
-                for item in purchase.items.all():
-                    stock = Stock.objects.filter(product=item.product).first()
-                    if stock:
-                        stock.quantity = max(0, stock.quantity - item.quantity)
-                        stock.save()
-
-            purchase.items.all().delete()
-
-            product_ids = request.POST.getlist('product')
-            quantities = request.POST.getlist('quantity')
-            prices = request.POST.getlist('purchase_price')
-
-            for prod_id, qty, price in zip(product_ids, quantities, prices):
-                if prod_id and int(qty) > 0:
-                    item = PurchaseItem.objects.create(
-                        purchase=purchase,
-                        product_id=int(prod_id),
-                        quantity=int(qty),
-                        purchase_price=float(price)
-                    )
-
-                    if new_status == 'Received':
-                        stock, _ = Stock.objects.get_or_create(
-                            product=item.product,
-                            defaults={'quantity': 0}
-                        )
-                        stock.quantity += item.quantity
-                        stock.save()
-
-            return redirect('purchase_list')
-
-    else:
-        form = PurchaseForm(instance=purchase)
-
-    return render(request, 'purchase/purchase_form.html', {
-        'form': form,
-        'products': products,
-        'purchase': purchase,
-        'items': items,
-        'is_update': True
-    })
-
 
 # ----------------------------------------  Purchase  Details  -------------------------------------------
-
 
 def purchase_detail(request, pk):
     purchase = get_object_or_404(Purchase, pk=pk)
     return render(request, 'purchase/purchase_details.html', {'purchase': purchase})
 
 
-# ----------------------------------------  Purchase    ------------------------------------------- 
-
+# ----------------------------------------  Purchase Delete    ------------------------------------------- 
 
 def purchase_delete(request, pk):
     purchases = get_object_or_404(Purchase, pk=pk)
@@ -302,9 +211,6 @@ def purchase_delete(request, pk):
 # ------------------------------------       Collecting Orders      -----------------------------
 # ===============================================================================================
 
-def order_list(request):
-    stocks = Stock.objects.filter(quantity__gt=0).select_related('product')
-    return render(request, 'collect_order/order_list.html', {'stocks':stocks})
 
 # -------------------------------------------------------------------------------------------------------
 
@@ -374,7 +280,6 @@ def create_order(request):
             product = get_object_or_404(Product, pk=item['product_id'])
             quantity = int(item['quantity'])
             price = Decimal(item['price'])
-             
             # Amount = quantity * purchase_price
             amount = price * quantity
 
@@ -417,31 +322,6 @@ def create_order(request):
     
     
 
-def save_order(request):
-    if request.method == 'POST':
-        table = request.POST.get('table')
-        order_type = request.POST.get('order_type')
-        discount = float(request.POST.get('discount', 0))
-        grand_total = float(request.POST.get('grand_total', 0))
-        fund = request.POST.get('fund')
-        paid_amount = float(request.POST.get('paid_amount', 0))
-        order_items_json = request.POST.get('order_items')
-        order_items = json.loads(order_items_json)
-        # Create Order
-        order = Order.objects.create(
-            table=table,
-            order_type=order_type,
-            discount=discount,
-            grand_total=grand_total,
-            fund=fund,
-            paid_amount=paid_amount,
-            status='pending'
-        )
-        # Create OrderItems
-        for item in order_items:
-            OrderItem.objects.create(order=order, product_id=item['product_id'], quantity=item['quantity'], price=item['price'], amount=item['quantity']*item['price'])
-
-        return redirect('pending_orders')
 
 # ===========================================  Pending Order List   ===================================================
 

@@ -158,18 +158,8 @@ a[aria-expanded="true"] .rotate-icon {
                         </a>
                     </li>
                 </ul>
-
-{% comment %} ========================   Users   ============================= {% endcomment %}
-               
-
             </ul>
         </div>
-
-
-
-
-
-
 
         {% comment %} ==================================  Sidebar (Mobile Offcanvas)  ======================================== {% endcomment %}
           
@@ -182,7 +172,7 @@ a[aria-expanded="true"] .rotate-icon {
             <div class="offcanvas-body">
                 <ul class="nav flex-column">
                     <li><a class="nav-link text-white" href="#">Home</a></li>
-                    <li><a class="nav-link text-white" href="{% url 'order_list' %}">Collect Order</a></li>
+                    <li><a class="nav-link text-white" href="#">Collect Order</a></li>
 
                     {% comment %} product inventory {% endcomment %}
                     {% with request.resolver_match.url_name as url_name %}
